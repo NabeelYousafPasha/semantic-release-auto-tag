@@ -1,0 +1,7 @@
+# Format: path pattern    @github-username or @org/team
+
+# Assign all files to a specific user
+*                  @NabeelYousafPasha
+
+# Or assign folders to teams or specific devs
+.github/           @nabeelyousafpasha

@@ -1,0 +1,86 @@
+name: Auto Tag on Main & Develop
+
+on:
+  push:
+    branches:
+      - main
+      - develop
+
+permissions:
+  contents: write
+
+jobs:
+  tag:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Fetch all commits and tags
+        run: |
+          git fetch --prune --unshallow --tags
+
+      # Determine tag prefix based on branch
+      - name: Set tag prefix
+        run: |
+          if [ "${GITHUB_REF_NAME}" = "main" ]; then
+            prefix="v"
+          else
+            prefix="staging-release-version-"
+          fi
+          echo "TAG_PREFIX=$prefix" >> $GITHUB_ENV
+          echo "Using tag prefix: $prefix"
+
+      # Generate date-based prefix
+      - name: Generate date prefix
+        run: |
+          date_prefix="${TAG_PREFIX}$(date +'%Y.%m.%d')"
+          echo "DATE_PREFIX=$date_prefix" >> $GITHUB_ENV
+          echo "Date prefix: $date_prefix"
+
+      # Find latest tag for today
+      - name: Find latest tag for today
+        run: |
+          latest_today=$(git tag --list "${DATE_PREFIX}.*" | sort -V | tail -n 1)
+          echo "LATEST_TODAY=$latest_today" >> $GITHUB_ENV
+          echo "Latest tag today: ${latest_today:-none}"
+
+      # Calculate next tag
+      - name: Calculate next tag
+        run: |
+          if [ -z "$LATEST_TODAY" ]; then
+            next_tag="${DATE_PREFIX}.1"
+          else
+            last_num=$(echo "$LATEST_TODAY" | awk -F '.' '{print $NF}')
+            next_tag="${DATE_PREFIX}.$((last_num + 1))"
+          fi
+          echo "NEXT_TAG=$next_tag" >> $GITHUB_ENV
+          echo "Next tag: $next_tag"
+
+      # Race-condition protection
+      - name: Recheck tag existence
+        run: |
+          sleep 3
+          git fetch --tags
+          if git rev-parse "$NEXT_TAG" >/dev/null 2>&1; then
+            echo "Tag already exists, incrementing..."
+            last_num=$(echo "$NEXT_TAG" | awk -F '.' '{print $NF}')
+            NEXT_TAG="${DATE_PREFIX}.$((last_num + 1))"
+            echo "NEXT_TAG=$NEXT_TAG" >> $GITHUB_ENV
+          fi
+
+      # Create and push tag
+      - name: Create and push tag
+        run: |
+          git config user.name "${GITHUB_ACTOR}"
+          git config user.email "${GITHUB_ACTOR}@users.noreply.github.com"
+
+          if git rev-parse "$NEXT_TAG" >/dev/null 2>&1; then
+            echo "⚠️ Tag already exists. Skipping."
+            exit 0
+          fi
+
+          git tag -a "$NEXT_TAG" -m "Created by ${GITHUB_ACTOR} on $(date) - ${GITHUB_REF_NAME}"
+          git push origin "$NEXT_TAG"
+
+          echo "✅ Created tag: $NEXT_TAG"
